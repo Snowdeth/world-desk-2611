@@ -89,6 +89,19 @@ def smoke(c: raster.Canvas, cx: int, base: int, size: int) -> None:
         c.ellipse(cx + dx, base + dy, int(size * k), int(size * k * 0.78), (shade, shade - 6, shade - 12))
 
 
+def read_heads() -> dict[str, list[str]]:
+    """The headline cells: one line per character, its rows joined by slashes."""
+    out: dict[str, list[str]] = {}
+    for line in (Path(__file__).resolve().parent / "fonts" / "head.txt").read_text().splitlines():
+        if not line or line.startswith("#") or " " not in line:
+            continue
+        ch, _, cells = line.partition(" ")
+        rows = cells.split("/")
+        if rows and rows[0]:
+            out[ch] = rows
+    return out
+
+
 def build() -> raster.Canvas:
     c = raster.Canvas(W, H, PAPER)
 
@@ -186,9 +199,10 @@ def main() -> None:
     global BODY, HEAD
     raster.GLYPHS = raster.glyphs("body.txt")
     raster.GLYPHS.setdefault(" ", ["." * 8] * 13)  # the space's head reads blank, so it is set here
+    raster.GLYPHS.update(read_heads())
     BODY = raster.GLYPHS[" "]
     raster.GLYPHS.update({k: v for k, v in raster.glyphs("head.txt").items() if k not in raster.GLYPHS})
-    HEAD = raster.glyphs("head.txt")["A"]
+    HEAD = raster.GLYPHS["A"]
 
     page = build()
     page.save_png(OUT)
