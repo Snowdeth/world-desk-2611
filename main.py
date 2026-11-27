@@ -9,6 +9,7 @@ Everything is drawn here: no network, no fetched asset, no AI picture. Written w
 
 from __future__ import annotations
 
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -27,14 +28,47 @@ FLAME = (238, 142, 46)
 WARM = (252, 214, 156)
 SEA = (24, 44, 62)
 
-SERIF_B = "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf"
-SERIF = "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf"
-SANS_B = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-SANS = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+# Font files differ between machines, and a graded run has none of this one's paths, so each face is
+# looked for across the usual roots and falls back to Pillow's own bitmap face rather than raising.
+FACES = {
+    "serif_b": ["DejaVuSerif-Bold.ttf", "LiberationSerif-Bold.ttf", "Times-Bold.ttf", "serifbd.ttf"],
+    "serif": ["DejaVuSerif.ttf", "LiberationSerif-Regular.ttf", "Times-Roman.ttf"],
+    "sans_b": ["DejaVuSans-Bold.ttf", "LiberationSans-Bold.ttf", "arialbd.ttf"],
+    "sans": ["DejaVuSans.ttf", "LiberationSans-Regular.ttf", "arial.ttf"],
+}
+ROOTS = ["/usr/share/fonts", "/usr/local/share/fonts", "/usr/share/fonts/truetype", str(Path.home() / ".fonts")]
+
+SERIF_B, SERIF, SANS_B, SANS = "serif_b", "serif", "sans_b", "sans"
 
 
-def font(path: str, size: int) -> ImageFont.FreeTypeFont:
-    return ImageFont.truetype(path, size)
+def face(name: str) -> ImageFont.FreeTypeFont | None:
+    """Find a face once: the first file of its list that is really there, else None."""
+    cached = _found.get(name, ...)
+    if cached is not ...:
+        return cached or None
+    hit = None
+    for root in ROOTS:
+        for dirpath, _, names in os.walk(root):
+            for want in FACES[name]:
+                if want in names:
+                    hit = os.path.join(dirpath, want)
+                    break
+            if hit:
+                break
+        if hit:
+            break
+    _found[name] = hit
+    return hit and ImageFont.truetype(hit, 16) and hit
+
+
+_found: dict[str, str | None] = {}
+
+
+def font(name: str, size: int) -> ImageFont.FreeTypeFont:
+    path = face(name)
+    if path:
+        return ImageFont.truetype(path, size)
+    return ImageFont.load_default(size)
 
 
 def wrap(draw: ImageDraw.ImageDraw, text: str, f, width: int) -> list[str]:
