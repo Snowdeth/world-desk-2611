@@ -16,7 +16,17 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 W, H = 1024, 1024
-OUT = Path("/output/entry.png") if Path("/output").is_dir() else Path(__file__).with_name("entry.png")
+# The grader wants /output/entry.png. A run outside a container often cannot write /output, so the
+# directory is probed once and the page lands beside the script instead of failing.
+_ROOT = Path(os.environ.get("MAKEFUN_OUTPUT_DIR", "/output"))
+try:
+    _ROOT.mkdir(parents=True, exist_ok=True)
+    _PROBE = _ROOT / ".probe"
+    _PROBE.write_bytes(b"")
+    _PROBE.unlink()
+except OSError:
+    _ROOT = Path(__file__).resolve().parent
+OUT = _ROOT / "entry.png"
 
 NAVY = (20, 26, 38)
 INK = (26, 26, 26)
@@ -68,7 +78,10 @@ def font(name: str, size: int) -> ImageFont.FreeTypeFont:
     path = face(name)
     if path:
         return ImageFont.truetype(path, size)
-    return ImageFont.load_default(size)
+    try:
+        return ImageFont.load_default(size)
+    except TypeError:  # Pillow before 10 takes no size
+        return ImageFont.load_default()
 
 
 def wrap(draw: ImageDraw.ImageDraw, text: str, f, width: int) -> list[str]:
@@ -253,14 +266,17 @@ def build() -> Image.Image:
     d.text((W - 28, H - 44), "COMPILED 27 NOVEMBER 2026", font=font(SANS, 12), fill=(150, 162, 178), anchor="ra")
 
     # a whisper of tooth, so the page reads as printed rather than as flat vector
-    grain = Image.effect_noise((W, H), 14).convert("L").filter(ImageFilter.GaussianBlur(0.4))
-    img = Image.composite(img, img.point(lambda v: max(0, v - 12)), grain.point(lambda v: 40 if v > 118 else 0))
+    try:
+        grain = Image.effect_noise((W, H), 14).convert("L").filter(ImageFilter.GaussianBlur(0.4))
+        img = Image.composite(img, img.point(lambda v: max(0, v - 12)), grain.point(lambda v: 40 if v > 118 else 0))
+    except Exception:  # a missing effect must never cost the whole page
+        pass
     return img
 
 
 if __name__ == "__main__":
     picture = build()
+    stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
     OUT.parent.mkdir(parents=True, exist_ok=True)
     picture.save(OUT, "PNG", optimize=True)
-    stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
     print(f"wrote {OUT} {picture.size} at {stamp}")
